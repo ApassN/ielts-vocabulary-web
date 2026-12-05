@@ -193,4 +193,78 @@ render=function(){
   document.getElementById('content').insertAdjacentHTML('beforeend',
     `<div class="pager"><button aria-label="上一个单词" onclick="step(-1)" ${at===0?'disabled':''}>← 上一词</button><span aria-live="polite">${at+1} / ${size}</span><button aria-label="下一个单词" onclick="step(1)" ${at===size-1?'disabled':''}>下一词 →</button></div>`);
 };
-render();document.getElementById('rate').value=localStorage.getItem('wordspace-rate')||'0.8';</script></html>
+render();document.getElementById('rate').value=localStorage.getItem('wordspace-rate')||'0.8';
+(() => {
+  const panel = document.createElement('section');
+  panel.className = 'card';
+  panel.innerHTML = '<h3>每日听写</h3><label for="dictation-batch">词组</label> <select id="dictation-batch"></select><div class="row"><button type="button" class="primary" id="dictation-play">开始朗读</button><button type="button" id="dictation-stop" disabled>停止</button></div><p class="hint" id="dictation-status" role="status">每词朗读两遍：英文、中文释义、逐字母拼写。</p>';
+  document.querySelector('main header').after(panel);
+  const batch = panel.querySelector('select');
+  const start = panel.querySelector('#dictation-play');
+  const stop = panel.querySelector('#dictation-stop');
+  const status = panel.querySelector('#dictation-status');
+  const groups = [];
+  for (const [name, first, last] of [
+    ['本次新增', 'safari', 'tape'], ['上一批', 'potteries', 'rental'],
+    ['补充词表', 'balcony', 'vacancy'], ['Day 1 原词表', 'debt', 'factory']
+  ]) {
+    const from = words.findIndex(item => item.w === first);
+    const to = words.findIndex(item => item.w === last);
+    if (from >= 0 && to >= from) groups.push([name, words.slice(from, to + 1)]);
+  }
+  groups.push(['全部词表', words]);
+  groups.forEach(([name, entries], index) => batch.add(new Option(name+'（'+entries.length+' 词）', index)));
+  let run = 0;
+  let speech;
+  function finish(message) {
+    run++;
+    if (speech) speech.cancel();
+    start.disabled = false;
+    batch.disabled = false;
+    stop.disabled = true;
+    status.textContent = message;
+  }
+  stop.onclick = () => finish('已停止');
+  start.onclick = () => {
+    speech = window.speechSynthesis;
+    if (!speech || !window.SpeechSynthesisUtterance) {
+      status.textContent = '当前浏览器不支持朗读，请用手机系统浏览器打开。';
+      return;
+    }
+    speech.cancel();
+    const token = ++run;
+    const entries = groups[Number(batch.value)][1];
+    let index = 0;
+    let repeat = 0;
+    let part = 0;
+    start.disabled = true;
+    batch.disabled = true;
+    stop.disabled = false;
+    function next() {
+      if (token !== run) return;
+      if (index === entries.length) { finish('本组听写已播放完毕'); return; }
+      const word = entries[index];
+      const spelling = word.w.toUpperCase().split(/\\s+/).map(chunk => chunk.replace(/[^A-Z]/g, '').split('').join(', ')).join('. ');
+      const [value, lang] = [[word.w,'en-GB'],[word.m.replace(/[；，、]/g,'，'),'zh-CN'],[spelling,'en-GB']][part];
+      status.textContent = (index+1)+' / '+entries.length+' · '+word.w+' · 第 '+(repeat+1)+' 遍';
+      const utterance = new SpeechSynthesisUtterance(value);
+      // Keep the active utterance reachable on mobile browsers.
+      speechUtterance = utterance;
+      utterance.lang = lang;
+      utterance.rate = part === 2 ? 0.8 : 0.9;
+      utterance.onend = () => {
+        if (token !== run) return;
+        if (++part === 3) {
+          part = 0;
+          if (++repeat === 2) { repeat = 0; index++; }
+        }
+        next();
+      };
+      utterance.onerror = () => { if (token === run) finish('朗读中断，请检查系统语音后重试。'); };
+      speech.speak(utterance);
+    }
+    next();
+  };
+  let speechUtterance;
+})();
+</script></html>
